@@ -262,17 +262,35 @@ login_hidden.update({'username': 'testeop', 'password': 'NovaSenha123'})
 st, body = br6.post_form('/', login_hidden)
 check('login com a senha nova funciona', has_session(br6))
 
-# ---------- 10. Manual e PWA ----------
+# ---------- 10. Manual (layout do artefato) e PWA ----------
 manual = br3.get('/manual')
-check('manual mostra valores e loadout', 'Nossos valores' in manual and 'loadout' in manual.lower())
+check('manual tem hero com as 4 estatísticas',
+      'Manual de boas-vindas' in manual and 'Valores do time' in manual
+      and 'Jogos até virar membro' in manual and 'Mensalidade' in manual
+      and 'ADMs à disposição' in manual and 'R$ 20,00' in manual
+      and 'Ler o manual' in manual and 'Gerar minha carteirinha' in manual)
+secnums = [f'<span class="manual-secnum">{n:02d}</span>' for n in range(1, 10)]
+pos = [manual.find(s) for s in secnums]
+check('manual tem as 9 seções numeradas em ordem', all(p >= 0 for p in pos) and pos == sorted(pos))
+heads = ['<h2>Nossos <em>valores</em></h2>', '<h2>Como entrar para o <em>RAAS</em></h2>',
+         '<h2>Loadout padrão <em>Multicam</em></h2>', '<h2>Equipamentos e segurança</h2>',
+         '<h2>Regras e infrações</h2>', '<h2>Financeiro</h2>',
+         '<h2>Os <em>ADMs</em> do time</h2>', '<h2>Carteirinha do <em>operador</em></h2>',
+         '<h2>Pronto para o <em>jogo?</em></h2>']
+pos = [manual.find(h) for h in heads]
+check('manual tem os 9 títulos em ordem', all(p >= 0 for p in pos) and pos == sorted(pos))
+fotos = ['/images/campo-1.jpg', '/images/action.jpg', '/images/team.jpg', '/images/operator.jpg', '/images/campo-2.jpg']
+check('manual referencia as 5 fotos', all(f in manual for f in fotos))
+check('manual não usa .reveal nem opacity:0 (tudo visível)', 'reveal' not in manual and 'opacity:0' not in manual)
+check('manual não usa mais o layout .doc antigo', 'class="doc"' not in manual)
+adms_part = manual[manual.find('Os <em>ADMs</em> do time'):]
+names = ['Helmer', 'Ewerton', 'Rodrigo', 'Aleixo', 'Gilberto', 'Matheus', 'João']
+pos = [adms_part.find(n) for n in names]
+check('manual lista os 7 ADMs na ordem do artefato', all(p >= 0 for p in pos) and pos == sorted(pos))
 check('manual mostra telefones dos ADMs com WhatsApp', 'wa.me' in manual)
-sections = ['<h1>Manual de boas-vindas</h1>', '<h2>Nossos valores</h2>', '<h2>Integração</h2>',
-            '<h2>Infrações</h2>', '<h2>Financeiro</h2>', '<h2>Nosso loadout padrão (multicam)</h2>',
-            '<h2>Ranger</h2>', '<h2>Equipamentos</h2>', '<h2>Obrigações</h2>', '<h2>ADMs</h2>']
-positions = [manual.find(s) for s in sections]
-check('manual tem as 10 seções em ordem', all(p >= 0 for p in positions) and positions == sorted(positions))
-check('manual é um documento corrido (sem caixas por tópico)', 'class="card"' not in manual)
-check('manual mostra as fotos de campo', '/images/campo-1.jpg' in manual and '/images/campo-2.jpg' in manual)
+check('manual tem o cartão Você, em breve?', 'Você, em breve?' in manual)
+check('manual tem o checklist final de 8 itens',
+      'Pano de morto' in manual and 'Mensalidade em dia' in manual and 'Honra' in manual)
 for path in ['/manifest.webmanifest', '/sw.js', '/logo.png']:
     try:
         code = urllib.request.urlopen(BASE + path).status
