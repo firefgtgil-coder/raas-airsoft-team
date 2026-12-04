@@ -50,10 +50,19 @@ export default async function RankingPage() {
   const annual = await rankingFor(year);
   const lastYear = await rankingFor(year - 1);
   const king = lastYear.find((r) => r.total > 0) ?? null;
+  // Soldado Cego: o último do ranking anual (menor pontuação), espelho do Rei do RAAS.
+  // Só vale quando há ao menos 2 operadores com XP no período.
+  function lastScorer(rows: RankRow[]): RankRow | null {
+    const scored = rows.filter((r) => r.total > 0);
+    if (scored.length < 2) return null;
+    return scored[scored.length - 1];
+  }
+  const blindAnnual = lastScorer(annual);
+  const blindLastYear = lastScorer(lastYear);
   const monthName = now.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
   const userId = user.id;
 
-  function renderRows(rows: RankRow[]) {
+  function renderRows(rows: RankRow[], blindId?: number | null) {
     if (rows.every((r) => r.total === 0)) {
       return <p className="muted">Nenhum XP lançado neste período ainda.</p>;
     }
@@ -69,6 +78,7 @@ export default async function RankingPage() {
                 <td>
                   <a href={`/perfil/${r.id}`}>{r.display_name}</a>
                   {r.member_number ? <span className="muted small"> · {r.member_number}</span> : ''}
+                  {blindId === r.id ? <span className="badge"> 🙈 Soldado Cego</span> : null}
                 </td>
                 <td>{r.class}</td>
                 <td>Nv. {level} · {title}</td>
@@ -94,6 +104,15 @@ export default async function RankingPage() {
             </p>
           </div>
         )}
+        {blindLastYear && (
+          <div className="card" style={{ borderColor: 'var(--khaki)' }}>
+            <h2>🙈 Soldado Cego {year - 1}</h2>
+            <p>
+              <strong>{blindLastYear.display_name}</strong> foi o último do ranking anual de {year - 1},
+              com <strong>{blindLastYear.total} XP</strong>. Levou o prêmio de Soldado Cego.
+            </p>
+          </div>
+        )}
         <div className="card">
           <h2>Ranking mensal — {monthName}</h2>
           {renderRows(monthly)}
@@ -101,9 +120,10 @@ export default async function RankingPage() {
         <div className="card">
           <h2>Ranking anual — {year}</h2>
           <p className="muted small">
-            No fim do ano, o primeiro do ranking anual é coroado Rei do RAAS.
+            No fim do ano, o primeiro do ranking anual é coroado Rei do RAAS
+            e o último leva o prêmio de Soldado Cego.
           </p>
-          {renderRows(annual)}
+          {renderRows(annual, blindAnnual?.id ?? null)}
         </div>
       </div>
     </>

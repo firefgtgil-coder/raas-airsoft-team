@@ -189,6 +189,24 @@ assert form is not None, 'form de aprovar (2) não achado'
 form['user_id'] = opid2
 form['class'] = 'Operador'
 st, body = br2.post_form('/admin', form)
+# Soldado Cego: segundo operador com menos XP (10) que o primeiro (50)
+admin_page = br2.get('/admin')
+form = extract_form(admin_page, 'Lançar XP')
+assert form is not None, 'form de XP (2) não achado'
+form.update({'user_id': opid2, 'points': '10', 'reason': 'Teste Soldado Cego'})
+st, body = br2.post_form('/admin', form)
+ranking = br3.get('/ranking')
+# só o HTML visível: o payload RSC no fim da página duplica o conteúdo
+vis = ranking[:ranking.rfind('</table>') + len('</table>')]
+check('Soldado Cego marca o último do ranking anual', '🙈 Soldado Cego' in vis)
+check('Soldado Cego aparece uma só vez (só no anual)', vis.count('🙈 Soldado Cego') == 1)
+pos = vis.rfind('Segundo Operador')
+row = vis[pos:vis.find('</tr>', pos)]
+check('Soldado Cego está na linha do Segundo Operador (10 XP)', 'Soldado Cego' in row)
+pos1 = vis.rfind('Teste Operador')
+row1 = vis[pos1:vis.find('</tr>', pos1)]
+check('Soldado Cego não marca o primeiro do ranking (50 XP)', 'Soldado Cego' not in row1)
+check('ranking explica o prêmio de Soldado Cego', 'o último leva o prêmio de Soldado Cego' in vis)
 jogos = br3.get('/jogos')
 form = extract_form(jogos, 'Vote no MVP do jogo')
 assert form is not None, 'form de MVP não achado'
