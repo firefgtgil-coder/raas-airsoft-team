@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Teste funcional MPA (sem JS) do site RAAS — simula o navegador enviando os
+forms com os hidden inputs $ACTION_* que o React renderiza no HTML."""
+import re, html, urllib.request, urllib.error, http.cookiejar, json, sys
+
+BASE = 'http://localhost:3000'
+IDS = json.load(open('/tmp/action-ids.json'))
+PASS = 0
+FAIL = 0
+
+def check(name, ok):
+    global PASS, FAIL
+    if ok:
+        print(f'PASS: {name}'); PASS += 1
+    else:
+        print(f'FAIL: {name}'); FAIL += 1
+
+class Browser:
+    def __init__(self):
+        self.cj = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cj))
+
+    def get(self, path):
+        return self.opener.open(BASE + path).read().decode()
+
+    def post_form(self, path, fields):
+        boundary = '----testboundary9876'
+        parts = []
+        for k, v in fields.items():
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n')
+        body = (''.join(parts) + f'--{boundary}--\r\n').encode()
+        req = urllib.request.Request(BASE + path, data=body, method='POST',
+            headers={'Content-Type': f'multipart/form-data; boundary={boundary}'})
+        try:
+            resp = self.opener.open(req)
+            return resp.status, resp.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+def hidden_for(action_id, state='[{"ok":true}]', key='k742793850'):
+    """Hidden inputs do formato que o React renderiza para useFormState."""
+    return {
+        '$ACTION_REF_1': '',
+        '$ACTION_1:0': json.dumps({'id': action_id, 'bound': '$@1'}, separators=(',', ':')),
+        '$ACTION_1:1': state,
+        '$ACTION_KEY': key,
+    }
+
+def hidden_plain(action_id, key='k742793850'):
+    """Hidden inputs para actions simples (só FormData)."""
+    return {
+        '$ACTION_REF_1': '',
+        '$ACTION_1:0': json.dumps({'id': action_id, 'bound': '$@1'}, separators=(',', ':')),
+        '$ACTION_KEY': key,
+    }
+
+def extract_form(html_text, marker):
+    """Extrai os hidden inputs do form que contém `marker` no HTML."""
+    forms = re.findall(r'<form[^>]*>(.*?)</form>', html_text, re.S)
+    for f in forms:
+        if marker in f:
+            out = {}
+            for name, value in re.findall(r'<input type="hidden" name="([^"]+)"(?: value="([^"]*)")?/?>', f):
+                out[name] = html.unescape(value or '')
+            return out
+    return None
+
+def has_session(br):
+    return any(c.name == 'raas_session' for c in br.cj)
+
+# ---------- 1. Claim do Gilberto (admin_id=1) e do Helmer (admin_id=2) ----------
+br = Browser()
+fields = hidden_for(IDS['claimAdminAction'])
+fields.update({'admin_id': '1', 'username': 'gilberto', 'password': 'SenhaTeste123', 'password2': 'SenhaTeste123'})
+st, body = br.post_form('/', fields)
+check('claim do Gilberto cria sessão', has_session(br))
+check('claim redireciona para o painel ADM', 'Painel ADM' in body)
+fresh = Browser()
+gate = fresh.get('/')
+check('Gilberto não aparece mais no primeiro acesso', '>Gilberto<' not in gate)
+check('portão ainda mostra os outros 6 ADMs', '>Helmer<' in gate and '>Aleixo<' in gate)
+
+br_helmer = Browser()
+fields = hidden_for(IDS['claimAdminAction'])
+fields.update({'admin_id': '2', 'username': 'helmer', 'password': 'SenhaTeste123', 'password2': 'SenhaTeste123'})
+st, body = br_helmer.post_form('/', fields)
+check('claim do Helmer cria sessão', has_session(br_helmer))
+fresh2 = Browser()
+gate2 = fresh2.get('/')
+check('Helmer não aparece mais no primeiro acesso', '>Helmer<' not in gate2)
+
+# ---------- 2. Login do Helmer com usuário e senha ----------
+br_login = Browser()
+page = br_login.get('/')
+login_hidden = extract_form(page, 'name="username"')
+assert login_hidden, 'form de login não achado'
+login_hidden.update({'username': 'helmer', 'password': 'SenhaTeste123'})
+st, body = br_login.post_form('/', login_hidden)
+check('login do Helmer cria sessão', has_session(br_login))
+check('login leva ao painel ADM', 'Painel ADM' in body)
+
+# br (Gilberto) é o admin usado no restante do teste
+br2 = br
+
+# ---------- 3. Cadastro de operador ----------
+br3 = Browser()
+fields = hidden_for(IDS['registerOperatorAction'])
+fields.update({'display_name': 'Teste Operador', 'phone': '12999998888',
+               'username': 'testeop', 'password': 'SenhaTeste123', 'password2': 'SenhaTeste123'})
+st, body = br3.post_form('/', fields)
+check('cadastro de operador cria sessão', has_session(br3))
+check("operador pendente vê 'Cadastro em análise'", 'Cadastro em análise' in body)
+admin_page = br2.get('/admin')
+check('aviso de cadastro chega ao painel ADM', 'Teste Operador' in admin_page)
+
+# ---------- 4. Aprovação ----------
+# extrai o form de aprovar da página do admin
+form = extract_form(admin_page, 'Aprovar')
+assert form is not None, 'form de aprovar não achado'
+import subprocess
+opid = subprocess.check_output(["psql", "-h", "localhost", "-U", "raas", "-d", "raas", "-t", "-A",
+                                "-c", "SELECT id FROM users WHERE username='testeop';"],
+                               env={'PGPASSWORD': 'raas_dev', 'PATH': '/usr/bin:/bin'}).decode().strip()
+form['user_id'] = opid
+form['class'] = 'Operador'
+st, body = br2.post_form('/admin', form)
+painel = br3.get('/painel')
+check('operador aprovado vê o painel', 'Meu painel' in painel)
+check('operador aprovado ganha nº RAAS-001', 'RAAS-001' in painel)
+
+# ---------- 5. Arma + cronagem ----------
+armas = br3.get('/armas')
+form = extract_form(armas, 'Cadastrar arma')
+assert form is not None, 'form de arma não achado'
+form.update({'name': 'M4 AEG', 'brand': 'Rossi', 'model': 'CM16'})
+st, body = br3.post_form('/armas', form)
+armas = br3.get('/armas')
+check('arma cadastrada aparece', 'M4 AEG' in armas)
+check('arma entra na fila de cronagem', 'Aguardando cronagem' in armas)
+admin_page = br2.get('/admin')
+check('fila de cronagem aparece no painel ADM', 'M4 AEG' in admin_page)
+form = extract_form(admin_page, 'Lançar medição')
+assert form is not None, 'form de cronagem não achado'
+wid = subprocess.check_output(["psql", "-h", "localhost", "-U", "raas", "-d", "raas", "-t", "-A",
+                               "-c", "SELECT id FROM weapons WHERE name='M4 AEG';"],
+                              env={'PGPASSWORD': 'raas_dev', 'PATH': '/usr/bin:/bin'}).decode().strip()
+form.update({'weapon_id': wid, 'fps': '380', 'joules': '1.45', 'measured_at': '2026-12-04'})
+st, body = br2.post_form('/admin', form)
+armas = br3.get('/armas')
+check('cronagem (380 FPS) visível ao dono', '380.0 FPS' in armas)
+
+# ---------- 6. XP + ranking ----------
+admin_page = br2.get('/admin')
+form = extract_form(admin_page, 'Lançar XP')
+assert form is not None, 'form de XP não achado'
+form.update({'user_id': opid, 'points': '50', 'reason': 'Teste de XP'})
+st, body = br2.post_form('/admin', form)
+ranking = br3.get('/ranking')
+check('ranking lista o operador', 'Teste Operador' in ranking)
+check('ranking mostra 50 XP', '>50<' in ranking)
+
+# ---------- 7. Jogo + presença + MVP ----------
+admin_page = br2.get('/admin')
+form = extract_form(admin_page, 'Criar jogo')
+assert form is not None, 'form de jogo não achado'
+form.update({'title': 'Jogo teste', 'event_date': '2026-12-06', 'location': 'Campo RAAS'})
+st, body = br2.post_form('/admin', form)
+jogos = br3.get('/jogos')
+check('jogo criado aparece', 'Jogo teste' in jogos)
+form = extract_form(jogos, 'Confirmar presença')
+assert form is not None, 'form de presença não achado'
+form['going'] = '1'
+st, body = br3.post_form('/jogos', form)
+jogos = br3.get('/jogos')
+check('presença confirmada aparece na lista pública', 'Teste Operador' in jogos)
+
+# ---------- 7b. MVP da semana (segundo operador, voto e contagem) ----------
+br7 = Browser()
+fields = hidden_for(IDS['registerOperatorAction'])
+fields.update({'display_name': 'Segundo Operador', 'phone': '12999997777',
+               'username': 'segundoop', 'password': 'SenhaTeste123', 'password2': 'SenhaTeste123'})
+st, body = br7.post_form('/', fields)
+opid2 = subprocess.check_output(["psql", "-h", "localhost", "-U", "raas", "-d", "raas", "-t", "-A",
+                                 "-c", "SELECT id FROM users WHERE username='segundoop';"],
+                                env={'PGPASSWORD': 'raas_dev', 'PATH': '/usr/bin:/bin'}).decode().strip()
+admin_page = br2.get('/admin')
+form = extract_form(admin_page, 'Aprovar')
+assert form is not None, 'form de aprovar (2) não achado'
+form['user_id'] = opid2
+form['class'] = 'Operador'
+st, body = br2.post_form('/admin', form)
+jogos = br3.get('/jogos')
+form = extract_form(jogos, 'Vote no MVP do jogo')
+assert form is not None, 'form de MVP não achado'
+form['voted_id'] = opid2
+st, body = br3.post_form('/jogos', form)
+jogos = br3.get('/jogos')
+check('voto de MVP aparece na contagem', 'Segundo Operador (1)' in jogos)
+
+# ---------- 8. Carteirinha / perfil ----------
+cart = br3.get('/carteirinha')
+check('carteirinha renderiza', 'Minha carteirinha' in cart)
+perfil = br3.get(f'/perfil/{opid}')
+check('perfil público mostra a arma', 'M4 AEG' in perfil)
+
+# ---------- 9. Esqueci a senha ----------
+br4 = Browser()
+page = br4.get('/esqueci-senha')
+form = extract_form(page, 'Pedir redefinição')
+assert form is not None, 'form de esqueci-senha não achado'
+form['username'] = 'testeop'
+st, body = br4.post_form('/esqueci-senha', form)
+check('pedido de senha registrado', 'Pedido registrado' in body)
+admin_page = br2.get('/admin')
+check('pedido de senha chega ao painel ADM', 'Pedidos de redefinição de senha (1)' in admin_page or 'testeop' in admin_page)
+form = extract_form(admin_page, 'Redefinir senha')
+assert form is not None, 'form de redefinir senha não achado'
+form.update({'user_id': opid, 'temp_password': 'TempSenha1'})
+st, body = br2.post_form('/admin', form)
+br5 = Browser()
+page = br5.get('/')
+login_hidden = extract_form(page, 'name="username"')
+login_hidden.update({'username': 'testeop', 'password': 'TempSenha1'})
+st, body = br5.post_form('/', login_hidden)
+check('login com senha temporária exige troca de senha', 'Trocar senha' in body or 'trocar-senha' in body)
+page = br5.get('/trocar-senha')
+form = extract_form(page, 'Trocar senha')
+assert form is not None, 'form de trocar senha não achado'
+form.update({'password': 'NovaSenha123', 'password2': 'NovaSenha123'})
+st, body = br5.post_form('/trocar-senha', form)
+br6 = Browser()
+page = br6.get('/')
+login_hidden = extract_form(page, 'name="username"')
+login_hidden.update({'username': 'testeop', 'password': 'NovaSenha123'})
+st, body = br6.post_form('/', login_hidden)
+check('login com a senha nova funciona', has_session(br6))
+
+# ---------- 10. Manual e PWA ----------
+manual = br3.get('/manual')
+check('manual mostra valores e loadout', 'Nossos valores' in manual and 'loadout' in manual.lower())
+check('manual mostra telefones dos ADMs com WhatsApp', 'wa.me' in manual)
+for path in ['/manifest.webmanifest', '/sw.js', '/logo.png']:
+    try:
+        code = urllib.request.urlopen(BASE + path).status
+        check(f'{path} responde 200', code == 200)
+    except Exception:
+        check(f'{path} responde 200', False)
+
+print()
+print(f'RESULTADO: {PASS} passou, {FAIL} falhou')
+sys.exit(1 if FAIL else 0)
