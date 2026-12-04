@@ -200,6 +200,15 @@ check('voto de MVP aparece na contagem', 'Segundo Operador (1)' in jogos)
 # ---------- 8. Carteirinha / perfil ----------
 cart = br3.get('/carteirinha')
 check('carteirinha renderiza', 'Minha carteirinha' in cart)
+check('carteirinha mostra nº e classe do membro', 'RAAS-001' in cart and 'Operador' in cart)
+check('carteirinha mostra validade real (não "Invalid Date")', 'Invalid Date' not in cart and '04/12/2027' in cart)
+check('carteirinha mostra nível e XP', 'Nv. 1' in cart and '50 XP acumulado' in cart)
+check('carteirinha é cartão HTML (sem canvas)', '<canvas' not in cart and 'idcard' in cart)
+check('carteirinha usa o emblema quadrado (não o logo retrato)',
+      '/icons/icon-512.png' in cart
+      and '/logo.png' not in cart[cart.find('class="idcard"'):cart.find('Baixar carteirinha')])
+check('carteirinha tem botões de baixar e imprimir',
+      'Baixar carteirinha (PNG)' in cart and 'Imprimir' in cart)
 perfil = br3.get(f'/perfil/{opid}')
 check('perfil público mostra a arma', 'M4 AEG' in perfil)
 
@@ -239,6 +248,13 @@ check('login com a senha nova funciona', has_session(br6))
 manual = br3.get('/manual')
 check('manual mostra valores e loadout', 'Nossos valores' in manual and 'loadout' in manual.lower())
 check('manual mostra telefones dos ADMs com WhatsApp', 'wa.me' in manual)
+sections = ['<h1>Manual de boas-vindas</h1>', '<h2>Nossos valores</h2>', '<h2>Integração</h2>',
+            '<h2>Infrações</h2>', '<h2>Financeiro</h2>', '<h2>Nosso loadout padrão (multicam)</h2>',
+            '<h2>Ranger</h2>', '<h2>Equipamentos</h2>', '<h2>Obrigações</h2>', '<h2>ADMs</h2>']
+positions = [manual.find(s) for s in sections]
+check('manual tem as 10 seções em ordem', all(p >= 0 for p in positions) and positions == sorted(positions))
+check('manual é um documento corrido (sem caixas por tópico)', 'class="card"' not in manual)
+check('manual mostra as fotos de campo', '/images/campo-1.jpg' in manual and '/images/campo-2.jpg' in manual)
 for path in ['/manifest.webmanifest', '/sw.js', '/logo.png']:
     try:
         code = urllib.request.urlopen(BASE + path).status

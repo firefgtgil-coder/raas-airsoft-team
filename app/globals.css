@@ -132,18 +132,96 @@ th { color: var(--khaki); }
 .install-help { max-width: 420px; margin-top: 18px; font-size: 0.88rem; color: var(--muted); }
 .install-help summary { cursor: pointer; color: var(--khaki); }
 
-/* ------- carteirinha ------- */
+/* ------- manual (documento corrido, como PDF) ------- */
+.doc-wrap { max-width: 780px; }
+.doc {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 28px 32px;
+}
+.doc h1 { margin: 0 0 4px; color: var(--khaki); font-size: 1.7rem; }
+.doc-sub { color: var(--muted); margin: 0; }
+.doc section { padding: 22px 0; border-top: 1px solid var(--line); }
+.doc section:first-of-type { border-top: none; }
+.doc h2 { color: var(--khaki); margin: 0 0 10px; }
+.doc p { margin: 0 0 10px; }
+.doc p:last-child { margin-bottom: 0; }
+.doc ul { margin: 0 0 10px; padding-left: 22px; }
+.doc ul:last-child { margin-bottom: 0; }
+.doc li { margin-bottom: 4px; }
+.doc img { border-radius: 12px; margin-top: 8px; }
+
+/* ------- carteirinha (cartão HTML) ------- */
 .idcard-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.idcard-canvas { max-width: 100%; border-radius: 12px; border: 1px solid var(--line); }
+.idcard {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  aspect-ratio: 900 / 560;
+  background: #0a0a0a;
+  color: #f2f2f2;
+  overflow: hidden;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.idcard::before {
+  content: '';
+  position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  border: 1.11cqw solid #c1121f;
+}
+.idcard::after {
+  content: '';
+  position: absolute; inset: 2.44cqw; z-index: 2; pointer-events: none;
+  border: 0.22cqw solid #2c2c2c;
+}
+.idcard-stripe {
+  position: absolute; z-index: 1;
+  left: 2.44cqw; top: 3.93%; bottom: 3.93%; width: 1.56cqw;
+  background: #b7a77a;
+}
+.idcard-logo {
+  position: absolute; z-index: 1;
+  left: 6.1%; top: 9.8%; width: 21.1cqw; aspect-ratio: 1;
+  border-radius: 50%; overflow: hidden;
+  border: 0.44cqw solid #b7a77a;
+}
+.idcard-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.idcard-title, .idcard-subtitle, .idcard-name,
+.idcard-label, .idcard-value, .idcard-xp {
+  position: absolute; z-index: 1;
+  white-space: nowrap; overflow: hidden; line-height: 1;
+}
+.idcard-title { left: 31.1%; top: 10.5%; font-size: 4.89cqw; font-weight: 800; }
+.idcard-subtitle { left: 31.1%; top: 21.6%; font-size: 2.67cqw; font-weight: 600; color: #b7a77a; }
+.idcard-name { left: 6.7%; top: 49.6%; font-size: 5.78cqw; font-weight: 800; }
+.idcard-label { top: 65%; font-size: 2.89cqw; font-weight: 600; color: #a8a8a8; }
+.idcard-value { top: 71.6%; font-size: 3.78cqw; font-weight: 800; }
+.idcard-value-level { font-size: 3.33cqw; }
+.idcard-xp { left: 6.7%; top: 86.3%; font-size: 2.44cqw; font-weight: 600; color: #a8a8a8; }
+.idcard-bar {
+  position: absolute; z-index: 1;
+  left: 6.7%; top: 92.9%; width: 20%; height: 1.43%;
+  background: #c1121f;
+}
 
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 720px) {
   .grid-2 { grid-template-columns: 1fr; }
   .coin { width: 170px; height: 170px; }
   .topbar nav { margin-left: 0; }
+  .doc { padding: 20px 18px; }
 }
 @media print {
   body { background: #fff; color: #000; }
   .topbar, .no-print { display: none !important; }
   .card { border: 1px solid #999; }
+  body * { visibility: hidden; }
+  .idcard, .idcard * { visibility: visible; }
+  .idcard {
+    position: absolute; left: 0; top: 0;
+    width: 100%; max-width: 640px;
+  }
 }
